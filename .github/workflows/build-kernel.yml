@@ -1,0 +1,38 @@
+name: Build kernel
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: Kernel git URL
+        default: https://github.com/LineageOS/android_kernel_samsung_exynos9820
+      kernel_branch:
+        description: Kernel branch
+        default: lineage-18.1
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Clone kernel
+        run: |
+          mkdir -p $HOME/droidian/packages
+          git clone --depth 50 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" $HOME/droidian/kernel
+          git -C $HOME/droidian/kernel checkout -b droidian
+      - name: Build in Droidian container
+        run: |
+          docker run --rm \
+            -v $HOME/droidian/packages:/buildd \
+            -v $HOME/droidian/kernel:/buildd/sources \
+            -v $GITHUB_WORKSPACE/debian-template/kernel-info.mk:/template/kernel-info.mk:ro \
+            -v $GITHUB_WORKSPACE/configs/halium.config:/template/halium.config:ro \
+            -v $GITHUB_WORKSPACE/scripts/build-in-container.sh:/build.sh:ro \
+            quay.io/droidian/build-essential:trixie-amd64 bash /build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidian-kernel-debs
+          path: ~/droidian/packages/*.deb
