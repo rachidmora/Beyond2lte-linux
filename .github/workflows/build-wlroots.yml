@@ -61,7 +61,7 @@ jobs:
       - name: Install build dependencies
         run: |
           cd wlroots
-          mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control
+          mk-build-deps -i -r -t "apt-get -y --no-install-recommends --allow-downgrades" debian/control
 
       - name: Build
         run: |
