@@ -8,6 +8,9 @@ on:
       - 'wlroots-hwc/**'
       - '.github/workflows/build-wlroots.yml'
 
+permissions:
+  contents: write
+
 env:
   WLROOTS_REPO: https://github.com/droidian/wlroots.git
   WLROOTS_BRANCH: feature/next/backport-0.18
@@ -80,3 +83,22 @@ jobs:
         with:
           name: libwlroots12a-s10fix1
           path: out/*.deb
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: libwlroots12a-s10fix1
+          path: out
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          gh release delete wlroots-hwc-s10fix1 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create wlroots-hwc-s10fix1 out/*.deb --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "libwlroots12a s10fix1 (hwcomposer keep-primary-on)" \
+            --notes "Patched Droidian wlroots for the Galaxy S10+. Set WLR_HWC_KEEP_PRIMARY_ON=1 to keep the panel powered."
