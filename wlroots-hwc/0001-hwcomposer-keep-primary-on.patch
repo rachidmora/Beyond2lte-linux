@@ -1,0 +1,43 @@
+diff --git a/backend/hwcomposer/output.c b/backend/hwcomposer/output.c
+index 241df2a..2be68b7 100644
+--- a/backend/hwcomposer/output.c
++++ b/backend/hwcomposer/output.c
+@@ -8,6 +8,8 @@
+ #include <assert.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
++#include <inttypes.h>
+ 
+ #include <sys/param.h>
+ #include <sys/cdefs.h> // for __BEGIN_DECLS/__END_DECLS found in sync.h
+@@ -66,6 +68,11 @@ static void schedule_frame(struct wlr_hwcomposer_output *output) {
+ 	}
+ }
+ 
++static bool hwc_keep_primary_on(void) {
++	const char *v = getenv("WLR_HWC_KEEP_PRIMARY_ON");
++	return v != NULL && v[0] != '\0' && strcmp(v, "0") != 0;
++}
++
+ static bool output_commit(struct wlr_output *wlr_output,
+ 		const struct wlr_output_state *state) {
+ 	struct wlr_hwcomposer_output *output =
+@@ -79,7 +86,16 @@ static bool output_commit(struct wlr_output *wlr_output,
+ 	}
+ 
+ 	if (state->committed & WLR_OUTPUT_STATE_ENABLED) {
+-		wlr_log(WLR_DEBUG, "output_commit: STATE_ENABLE, pending state %d", state->enabled);
++		wlr_log(WLR_INFO, "output_commit: display %" PRIu64 " (%s) enable request: %d",
++			output->hwc_display_id, output->hwc_is_primary ? "primary" : "external",
++			state->enabled);
++		if (!state->enabled && output->hwc_is_primary && hwc_keep_primary_on()) {
++			// Samsung's composer also switches the external display off when
++			// the primary one is powered off, so keep the primary on.
++			wlr_log(WLR_INFO, "output_commit: refusing to power off the primary "
++				"display (WLR_HWC_KEEP_PRIMARY_ON is set)");
++			return false;
++		}
+ 		if (!hwc_backend->impl->set_power_mode(output, state->enabled)) {
+ 			wlr_log(WLR_ERROR, "output_commit: unable to change display power mode");
+ 			return false;

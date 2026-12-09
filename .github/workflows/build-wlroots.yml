@@ -1,0 +1,82 @@
+name: build-wlroots-hwc
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wlroots-hwc-keep-on]
+    paths:
+      - 'wlroots-hwc/**'
+      - '.github/workflows/build-wlroots.yml'
+
+env:
+  WLROOTS_REPO: https://github.com/droidian/wlroots.git
+  WLROOTS_BRANCH: feature/next/backport-0.18
+  # Exact commit installed on the phone (libwlroots12a ...e7f6be5.next.backport.0.18)
+  WLROOTS_COMMIT: e7f6be5105b009a025b033ab696c34b287011156
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: debian:sid
+    steps:
+      - name: Base packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl gnupg \
+            build-essential devscripts equivs debhelper fakeroot quilt
+
+      - name: Add Droidian rolling repo (same snapshot family as the phone)
+        run: |
+          echo 'deb [trusted=yes] http://releases.droidian.org/snapshots/current rolling main' \
+            > /etc/apt/sources.list.d/droidian.list
+          printf 'Package: *\nPin: origin releases.droidian.org\nPin-Priority: 1002\n' \
+            > /etc/apt/preferences.d/droidian
+          apt-get update
+          apt-cache policy libhybris-dev android-headers | head -12
+
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+
+      - name: Fetch Droidian wlroots at the phone's commit
+        run: |
+          git clone --branch "$WLROOTS_BRANCH" "$WLROOTS_REPO" wlroots
+          cd wlroots
+          git checkout "$WLROOTS_COMMIT"
+          git log --oneline -1
+
+      - name: Apply patch and bump version
+        run: |
+          cd wlroots
+          git apply --check ../ci/wlroots-hwc/0001-hwcomposer-keep-primary-on.patch
+          git apply ../ci/wlroots-hwc/0001-hwcomposer-keep-primary-on.patch
+          git diff --stat
+          export DEBFULLNAME="s10plus builder" DEBEMAIL="builder@example.invalid"
+          dch --force-bad-version \
+            -v "0.17.4-1~git20260507230341.e7f6be5.next.backport.0.18+s10fix1" \
+            --distribution unstable \
+            "hwcomposer: WLR_HWC_KEEP_PRIMARY_ON keeps the primary display powered"
+
+      - name: Install build dependencies
+        run: |
+          cd wlroots
+          mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control
+
+      - name: Build
+        run: |
+          cd wlroots
+          DEB_BUILD_OPTIONS="nocheck noautodbgsym" dpkg-buildpackage -b -uc -us -d
+          ls -la ../*.deb
+
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp libwlroots12a_*.deb out/
+          dpkg-deb -I out/libwlroots12a_*.deb | head -20
+          sha256sum out/*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libwlroots12a-s10fix1
+          path: out/*.deb
